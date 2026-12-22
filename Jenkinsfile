@@ -29,7 +29,7 @@ pipeline {
         stage('Security Scan') {
             steps {
                 echo 'Scanning Docker image for vulnerabilities...'
-                bat 'trivy image --exit-code 1 --severity HIGH,CRITICAL %IMAGE_NAME%'
+                bat '"C:\\Users\\tempadmin\\AppData\\Local\\Microsoft\\WinGet\\Packages\\AquaSecurity.Trivy_Microsoft.Winget.Source_8wekyb3d8bbwe\\trivy.exe" image --exit-code 1 --severity HIGH,CRITICAL %IMAGE_NAME%'
                 echo 'Security scan completed successfully'
             }
         }
