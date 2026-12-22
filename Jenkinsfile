@@ -24,6 +24,30 @@ pipeline {
             }
         }
 
+          
+        stage('Push to Docker Hub') {
+            steps {
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'dockerhub-creds',
+                        usernameVariable: 'DOCKERHUB_USERNAME',
+                        passwordVariable: 'DOCKERHUB_PASSWORD'
+                    )
+                ]) {
+                    bat '''
+                        docker tag aws-cicd-pipeline-automation %DOCKERHUB_USERNAME%/aws-cicd-pipeline-automation:latest
+
+                        powershell -NoProfile -Command "$env:DOCKERHUB_PASSWORD | docker login --username $env:DOCKERHUB_USERNAME --password-stdin"
+
+                        docker push %DOCKERHUB_USERNAME%/aws-cicd-pipeline-automation:latest
+
+                        docker logout
+                    '''
+                }
+            }
+        }
+
+
         stage('Build Complete') {
             steps {
                 echo 'Docker build and webpage test completed successfully!'
