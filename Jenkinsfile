@@ -11,7 +11,6 @@ pipeline {
 
     stages {
 
-        // 1. Checkout source code from GitHub
         stage('Checkout') {
             steps {
                 checkout scm
@@ -19,26 +18,40 @@ pipeline {
             }
         }
 
-        // 2. Build Docker image
+        // Save the currently deployed image before building a new one
+        stage('Prepare Rollback') {
+            steps {
+                echo 'Saving the currently deployed image...'
+
+                bat '''
+                    powershell -NoProfile -Command "$imageId = docker inspect --format '{{.Image}}' '%DEPLOY_CONTAINER%' 2>$null; if ($LASTEXITCODE -eq 0 -and $imageId) { docker tag $imageId '%IMAGE_NAME%:rollback'; if ($LASTEXITCODE -ne 0) { exit 1 }; Write-Host 'Previous deployment image saved.' } else { docker image rm '%IMAGE_NAME%:rollback' 2>$null | Out-Null; Write-Host 'No previous deployment found.' }"
+                '''
+            }
+        }
+
         stage('Build Docker Image') {
             steps {
                 bat 'docker build -t %IMAGE_NAME% .'
                 echo 'Docker image built successfully'
             }
         }
+
         stage('Security Scan') {
             steps {
                 echo 'Scanning Docker image for vulnerabilities...'
+
                 bat '"C:\\Users\\tempadmin\\AppData\\Local\\Microsoft\\WinGet\\Packages\\AquaSecurity.Trivy_Microsoft.Winget.Source_8wekyb3d8bbwe\\trivy.exe" image --exit-code 1 --severity HIGH,CRITICAL %IMAGE_NAME%'
+
                 echo 'Security scan completed successfully'
             }
         }
-        // 3. Test Docker container
+
         stage('Test Docker Image') {
             steps {
                 bat '''
-                    docker rm -f %CONTAINER_NAME% 2>nul || exit /b 0
+                    docker rm -f %CONTAINER_NAME% 2>nul
                     docker run -d --name %CONTAINER_NAME% -p 8081:80 %IMAGE_NAME%
+                    if errorlevel 1 exit /b 1
                 '''
 
                 bat 'powershell -NoProfile -Command "Start-Sleep -Seconds 5"'
@@ -49,7 +62,6 @@ pipeline {
             }
         }
 
-        // 4. Push versioned images to Docker Hub
         stage('Push to Docker Hub') {
             steps {
                 withCredentials([
@@ -66,9 +78,13 @@ pipeline {
 
                         powershell -NoProfile -Command "$env:DOCKERHUB_PASSWORD | docker login --username $env:DOCKERHUB_USERNAME --password-stdin"
 
+                        if errorlevel 1 exit /b 1
+
                         docker push %DOCKERHUB_USERNAME%/%IMAGE_NAME%:build-%BUILD_NUMBER%
+                        if errorlevel 1 exit /b 1
 
                         docker push %DOCKERHUB_USERNAME%/%IMAGE_NAME%:latest
+                        if errorlevel 1 exit /b 1
 
                         docker logout
                     '''
@@ -78,26 +94,70 @@ pipeline {
             }
         }
 
-        // 5. Deploy application locally
+        // Deploy the new image and restore the old one if deployment fails
         stage('Deploy Application') {
             steps {
-                echo 'Starting local deployment...'
+                script {
+                    echo 'Starting local deployment...'
 
-                bat '''
-                    docker rm -f %DEPLOY_CONTAINER% 2>nul || exit /b 0
+                    def deployStatus = bat(
+                        returnStatus: true,
+                        script: '''
+                            docker rm -f %DEPLOY_CONTAINER% 2>nul
 
-                    docker run -d --restart unless-stopped --name %DEPLOY_CONTAINER% -p %DEPLOY_PORT%:80 %IMAGE_NAME%
-                '''
+                            docker run -d --restart unless-stopped --name %DEPLOY_CONTAINER% -p %DEPLOY_PORT%:80 %IMAGE_NAME%
 
-                bat 'powershell -NoProfile -Command "Start-Sleep -Seconds 5"'
+                            if errorlevel 1 exit /b 1
 
-                bat 'curl.exe --fail http://localhost:%DEPLOY_PORT%'
+                            powershell -NoProfile -Command "Start-Sleep -Seconds 5"
 
-                echo 'Application deployed successfully'
+                            curl.exe --fail http://localhost:%DEPLOY_PORT%
+                        '''
+                    )
+
+                    if (deployStatus != 0) {
+
+                        echo 'New deployment failed. Starting rollback...'
+
+                        def rollbackAvailable = bat(
+                            returnStatus: true,
+                            script: 'docker image inspect %IMAGE_NAME%:rollback >nul 2>&1'
+                        )
+
+                        if (rollbackAvailable == 0) {
+
+                            bat '''
+                                docker rm -f %DEPLOY_CONTAINER% 2>nul
+
+                                docker run -d --restart unless-stopped --name %DEPLOY_CONTAINER% -p %DEPLOY_PORT%:80 %IMAGE_NAME%:rollback
+
+                                if errorlevel 1 exit /b 1
+                            '''
+
+                            bat 'powershell -NoProfile -Command "Start-Sleep -Seconds 5"'
+
+                            def rollbackStatus = bat(
+                                returnStatus: true,
+                                script: 'curl.exe --fail http://localhost:%DEPLOY_PORT%'
+                            )
+
+                            if (rollbackStatus == 0) {
+                                echo 'ROLLBACK SUCCESSFUL: Previous application restored.'
+                                error('New deployment failed. Previous version has been restored.')
+                            } else {
+                                error('CRITICAL: New deployment failed and rollback health check also failed.')
+                            }
+
+                        } else {
+                            error('Deployment failed. No previous image is available for rollback.')
+                        }
+                    }
+
+                    echo 'Application deployed and health check passed!'
+                }
             }
         }
 
-        // 6. Pipeline completion
         stage('Build Complete') {
             steps {
                 echo 'All CI/CD stages completed successfully!'
@@ -108,7 +168,7 @@ pipeline {
     post {
         always {
             echo 'Cleaning up test container...'
-            bat 'docker rm -f %CONTAINER_NAME% 2>nul || exit /b 0'
+            bat 'docker rm -f %CONTAINER_NAME% 2>nul'
         }
 
         success {
@@ -118,7 +178,7 @@ pipeline {
 
         failure {
             echo 'FAILURE: Pipeline execution failed.'
-            echo 'Please check Jenkins Console Output.'
+            echo 'Check Jenkins Console Output.'
         }
     }
 }
