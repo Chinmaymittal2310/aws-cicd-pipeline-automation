@@ -111,7 +111,8 @@ pipeline {
 
                             powershell -NoProfile -Command "Start-Sleep -Seconds 5"
 
-                            curl.exe --fail http://localhost:%DEPLOY_PORT%/this-page-does-not-exist
+                            curl.exe --fail http://localhost:%DEPLOY_PORT%
+
                         '''
                     )
 
