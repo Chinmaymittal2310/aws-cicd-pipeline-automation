@@ -3,45 +3,38 @@ pipeline {
     agent any
 
     stages {
-
         stage('Checkout') {
             steps {
-                echo 'Checking out source code...'
                 checkout scm
+                echo 'Source code downloaded successfully'
             }
         }
 
         stage('Build Docker Image') {
             steps {
-                echo 'Building Docker image...'
-                sh 'docker build -t aws-cicd-app:${BUILD_NUMBER} .'
+                bat 'docker build -t aws-cicd-pipeline-automation .'
             }
         }
 
         stage('Test Docker Image') {
             steps {
-                echo 'Testing Docker image...'
-                sh '''
-                    docker run -d --name test-app -p 8081:80 aws-cicd-app:${BUILD_NUMBER}
-                    sleep 5
-                    curl --fail http://localhost:8081
-                    docker stop test-app
-                    docker rm test-app
-                '''
+                bat 'docker run -d --name portfolio-test -p 8081:80 aws-cicd-pipeline-automation'
+                bat 'timeout /t 5 /nobreak'
+                bat 'curl.exe --fail http://localhost:8081'
             }
         }
 
         stage('Build Complete') {
             steps {
-                echo 'Docker build and testing completed successfully!'
+                echo 'Docker build and webpage test completed successfully!'
             }
         }
     }
 
     post {
         always {
-            sh 'docker rm -f test-app || true'
-            echo 'Pipeline execution finished.'
+            bat 'docker rm -f portfolio-test || exit /b 0'
         }
     }
 }
+
