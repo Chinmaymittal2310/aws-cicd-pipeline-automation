@@ -26,7 +26,13 @@ pipeline {
                 echo 'Docker image built successfully'
             }
         }
-
+        stage('Security Scan') {
+            steps {
+                echo 'Scanning Docker image for vulnerabilities...'
+                bat 'trivy image --exit-code 1 --severity HIGH,CRITICAL %IMAGE_NAME%'
+                echo 'Security scan completed successfully'
+            }
+        }
         // 3. Test Docker container
         stage('Test Docker Image') {
             steps {
