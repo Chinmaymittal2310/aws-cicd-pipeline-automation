@@ -19,7 +19,7 @@ pipeline {
         stage('Test Docker Image') {
             steps {
                 bat 'docker run -d --name portfolio-test -p 8081:80 aws-cicd-pipeline-automation'
-                bat 'timeout /t 5 /nobreak'
+                bat 'powershell -NoProfile -Command "Start-Sleep -Seconds 5"'
                 bat 'curl.exe --fail http://localhost:8081'
             }
         }
