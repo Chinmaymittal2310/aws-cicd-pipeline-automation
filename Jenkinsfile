@@ -37,9 +37,13 @@ pipeline {
                     bat '''
                         docker tag aws-cicd-pipeline-automation %DOCKERHUB_USERNAME%/aws-cicd-pipeline-automation:latest
 
+                        docker tag aws-cicd-pipeline-automation %DOCKERHUB_USERNAME%/aws-cicd-pipeline-automation:build-%BUILD_NUMBER%
+
                         powershell -NoProfile -Command "$env:DOCKERHUB_PASSWORD | docker login --username $env:DOCKERHUB_USERNAME --password-stdin"
 
                         docker push %DOCKERHUB_USERNAME%/aws-cicd-pipeline-automation:latest
+
+                        docker push %DOCKERHUB_USERNAME%/aws-cicd-pipeline-automation:build-%BUILD_NUMBER%
 
                         docker logout
                     '''
